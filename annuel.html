@@ -96,7 +96,7 @@ button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
 .sel .l{font-weight:700;font-size:16px;line-height:1.25}
 .sel .m{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .sel .m b{font-family:var(--f-mono);font-weight:500;color:var(--ink)}
-.qtyrow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:end}
+.qtyrow{display:grid;grid-template-columns:minmax(0,260px);gap:8px;align-items:end}
 .qtyrow .op{font-family:var(--f-display);font-weight:700;font-size:22px;color:var(--muted);padding-bottom:8px}
 .qtyrow input{width:100%;font-family:var(--f-mono);font-size:22px;text-align:right;background:var(--input);padding:8px 10px}
 .total{display:flex;flex-direction:column;align-items:flex-end}
@@ -135,7 +135,7 @@ tr.pend td{font-style:italic;color:var(--muted)}
   .card{padding:12px}
   .qtyrow input{font-size:20px}
   .total b{font-size:26px}
-  #mineT tr>:nth-child(2),#mineT tr>:nth-child(4),#mineT tr>:nth-child(5){display:none}
+  #mineT tr>:nth-child(2){display:none}
 }
 </style>
 </head>
@@ -220,20 +220,16 @@ tr.pend td{font-style:italic;color:var(--muted)}
         </div>
         <div class="sel" id="sel" hidden></div>
         <div class="qtyrow" id="qtyRow" hidden>
-          <label class="fld"><span id="lC">Colis</span><input type="text" id="qC" inputmode="decimal" enterkeyhint="next" autocomplete="off"></label>
-          <span class="op" id="opCdt">× 6 +</span>
-          <label class="fld"><span id="lU">Unités</span><input type="text" id="qU" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label>
-          <span class="op">=</span>
-          <div class="total"><span>Total (U)</span><b id="qT">0</b></div>
+          <label class="fld"><span id="lU">Quantité (U)</span><input type="text" id="qU" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label>
         </div>
         <div class="row" id="saveRow" hidden><button class="hot" id="qSave">Enregistrer · Entrée</button><button class="ghost" id="qCancel">Annuler · Échap</button></div>
         <div id="sMsg"></div>
-        <div class="note">Rechercher, Entrée, saisir colis puis unités, Entrée : le comptage est enregistré et l'article suivant peut être saisi. Un même article compté plusieurs fois, par vous ou par un autre poste, s'additionne.</div>
+        <div class="note">Rechercher, Entrée, saisir la quantité en unités, Entrée : le comptage est enregistré et l'article suivant peut être saisi. Un même article compté plusieurs fois, par vous ou par un autre poste, s'additionne.</div>
       </section>
       <section class="card">
         <div class="row between"><h3>Mes dernières saisies</h3><span class="note" id="myCount"></span></div>
         <div class="tbox" style="max-height:50vh"><table id="mineT">
-          <thead><tr><th>Heure</th><th>Article</th><th>Libellé</th><th class="num">Colis</th><th class="num">Unités</th><th class="num">Total U</th><th></th></tr></thead>
+          <thead><tr><th>Heure</th><th>Article</th><th>Libellé</th><th class="num">Quantité U</th><th></th></tr></thead>
           <tbody id="mine"></tbody>
         </table></div>
       </section>
@@ -441,9 +437,9 @@ function pick(a){
   selArt=a;$("results").hidden=true;$("q").value=a.article+" · "+a.libelle;
   const {t,z}=totals();
   $("sel").hidden=false;$("sel").innerHTML=`<div class="l">${esc(a.libelle)}</div><div class="m"><b>${esc(a.article)}</b> · ${esc(a.famille||"")} · ${esc(a.unite||"Colis")} de <b>${fmt(a.cdt)}</b> ${esc(a.unite_u||"U")}${a.adresse?` · Adresse <b>${esc(a.adresse)}</b>`:""}</div>${t.has(a.article)?`<div class="m">Déjà compté : <b>${fmt(t.get(a.article))}</b> U (${esc([...z.get(a.article)].join(", "))}) — la nouvelle saisie s'ajoute.</div>`:""}`;
-  $("opCdt").textContent=`× ${fmt(a.cdt)} +`;$("lC").textContent=a.unite||"Colis";$("lU").textContent=(a.unite_u||"Unités");
-  $("qtyRow").hidden=false;$("saveRow").hidden=false;$("qC").value="";$("qU").value="";calc();
-  (a.cdt>1?$("qC"):$("qU")).focus();
+  $("lU").textContent=`Quantité en unités${a.unite_u?` (${a.unite_u})`:" (U)"}`;
+  $("qtyRow").hidden=false;$("saveRow").hidden=false;$("qU").value="";
+  $("qU").focus();
 }
 async function addHors(code){
   const lib=`Article hors liste ${code}`;
@@ -451,11 +447,11 @@ async function addHors(code){
   try{await api("annuel_article",{method:"POST",headers:{Prefer:"return=minimal,resolution=ignore-duplicates"},body:JSON.stringify(a)})}catch(e){msg("sMsg","Ajout impossible : "+e.message,"err");return}
   a.key=norm(code+" "+lib);arts.set(code,a);artList.push(a);pick(a);
 }
-function calc(){const c=num($("qC").value),u=num($("qU").value);const ok=!Number.isNaN(c)&&!Number.isNaN(u);$("qT").textContent=ok?fmt(r2((c||0)*(selArt?selArt.cdt:1)+(u||0))):"?";return ok&&(c!==null||u!==null)?{c:c||0,u:u||0,t:r2((c||0)*selArt.cdt+(u||0))}:null}
+function calc(){const u=num($("qU").value);return (u!==null&&!Number.isNaN(u)&&u>=0)?{c:0,u,t:r2(u)}:null}
 function resetSaisie(){selArt=null;$("q").value="";$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true;$("results").hidden=true;$("q").focus()}
 async function saveCount(){
   if(!selArt||inv.statut==="cloture")return;
-  const v=calc();if(!v){msg("sMsg","Saisissez un nombre de colis et/ou d'unités (0 si l'article est absent).","err");return}
+  const v=calc();if(!v){msg("sMsg","Saisissez la quantité en unités (0 si l'article est absent).","err");return}
   const row={tmp:"t"+Date.now()+Math.random().toString(36).slice(2,6),inventaire_id:inv.id,article:selArt.article,zone:null,colis:v.c,unites:v.u,total_u:v.t,compteur:poste.name,cree_le:new Date().toISOString()};
   pending.push(row);lsSet("annuel-pending",pending);setNet();
   msg("sMsg",`${selArt.article} · ${fmt(v.t)} U enregistré.`);
@@ -495,7 +491,7 @@ function renderMine(){
   const rows=allCounts().filter(c=>c.tmp||(mine.has(c.id)&&c.inventaire_id===inv.id)).sort((a,b)=>(b.cree_le||"").localeCompare(a.cree_le||"")).slice(0,200);
   $("myCount").textContent=rows.length?`${rows.length} saisie${rows.length>1?"s":""}`:"";
   $("mine").innerHTML=rows.length?rows.map(c=>{const a=arts.get(c.article)||{libelle:""};const key=c.tmp||c.id;
-    return `<tr class="${c.tmp?"pend":""}" title="${esc(a.libelle)}"><td class="muted">${new Date(c.cree_le).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</td><td class="code">${esc(c.article)}</td><td>${esc(a.libelle)}</td><td class="num">${fmt(c.colis)}</td><td class="num">${fmt(c.unites)}</td><td class="num"><b>${fmt(c.total_u)}</b></td><td>${inv.statut==="cloture"?"":`<button class="ghost small" data-del="${esc(key)}">${delAsk===String(key)?"Confirmer":"Supprimer"}</button>`}</td></tr>`}).join("")
+    return `<tr class="${c.tmp?"pend":""}" title="${esc(a.libelle)}"><td class="muted">${new Date(c.cree_le).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</td><td class="code">${esc(c.article)}</td><td>${esc(a.libelle)}</td><td class="num"><b>${fmt(c.total_u)}</b></td><td>${inv.statut==="cloture"?"":`<button class="ghost small" data-del="${esc(key)}">${delAsk===String(key)?"Confirmer":"Supprimer"}</button>`}</td></tr>`}).join("")
     :`<tr><td colspan="7" class="empty">Vos saisies apparaîtront ici. Pour corriger : supprimer la ligne puis ressaisir.</td></tr>`;
 }
 async function delCount(key){
@@ -555,13 +551,13 @@ async function exportXlsx(){
   const {t,z}=totals(),wb=new ExcelJS.Workbook(),font={name:"Arial",size:10},bold={...font,bold:true},thin={style:"thin",color:{argb:"FFC9D3DD"}},border={top:thin,bottom:thin,left:thin,right:thin};
   const head=(ws,cols)=>{const h=ws.addRow(cols);h.eachCell(c=>{c.font={...bold,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF003E65"}};c.border=border});ws.views=[{state:"frozen",ySplit:1}]};
   const ws=wb.addWorksheet("Synthèse");ws.columns=[{width:11},{width:56},{width:26},{width:14},{width:8},{width:6},{width:12},{width:30}];
-  head(ws,["Article","Libellé","Famille","Adresse","Colis","Cdt","Compté U","Compté par"]);
+  head(ws,["Article","Libellé","Famille","Adresse","Unité","Cdt","Compté U","Compté par"]);
   sortArts(artList,"code").forEach(a=>{const row=ws.addRow([a.article,a.libelle,a.famille,a.adresse||"",a.unite||"",a.cdt,Math.round(t.get(a.article)||0),[...(z.get(a.article)||[])].join(", ")]);row.eachCell({includeEmpty:true},c=>{c.font=font;c.border=border});row.getCell(1).numFmt="@";if(!t.has(a.article))row.getCell(7).font={...font,color:{argb:"FFBD2733"}}});
   ws.autoFilter={from:"A1",to:`H${artList.length+1}`};
-  const wd=wb.addWorksheet("Comptages");wd.columns=[{width:18},{width:11},{width:50},{width:9},{width:9},{width:10},{width:16}];
-  head(wd,["Date et heure","Article","Libellé","Colis","Unités","Total U","Compteur"]);
-  allCounts().forEach(c=>{const dl=new Date(c.cree_le),row=wd.addRow([new Date(dl.getTime()-dl.getTimezoneOffset()*60000),c.article,(arts.get(c.article)||{}).libelle||"",c.colis,c.unites,c.total_u,c.compteur||""]);row.eachCell({includeEmpty:true},x=>{x.font=font;x.border=border});row.getCell(1).numFmt="dd/mm/yyyy hh:mm";row.getCell(2).numFmt="@"});
-  wd.autoFilter={from:"A1",to:`G${allCounts().length+1}`};
+  const wd=wb.addWorksheet("Comptages");wd.columns=[{width:18},{width:11},{width:50},{width:12},{width:16}];
+  head(wd,["Date et heure","Article","Libellé","Quantité U","Compteur"]);
+  allCounts().forEach(c=>{const dl=new Date(c.cree_le),row=wd.addRow([new Date(dl.getTime()-dl.getTimezoneOffset()*60000),c.article,(arts.get(c.article)||{}).libelle||"",c.total_u,c.compteur||""]);row.eachCell({includeEmpty:true},x=>{x.font=font;x.border=border});row.getCell(1).numFmt="dd/mm/yyyy hh:mm";row.getCell(2).numFmt="@"});
+  wd.autoFilter={from:"A1",to:`E${allCounts().length+1}`};
   saveFile(`Inventaire_annuel_${inv.magasin}_${inv.date_inventaire}.xlsx`,new Blob([await wb.xlsx.writeBuffer()],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
   msg("xMsg","Récapitulatif Excel enregistré : onglets Synthèse (par article) et Comptages (chaque saisie).");
 }
@@ -613,7 +609,7 @@ $("q").addEventListener("keydown",e=>{
 });
 $("results").addEventListener("mousedown",e=>e.preventDefault());
 $("results").addEventListener("click",e=>{const r=e.target.closest(".res");if(!r)return;if(r.dataset.new)addHors(r.dataset.new);else pick(arts.get(r.dataset.a))});
-["qC","qU"].forEach(id=>{$(id).addEventListener("input",calc);$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="qC")$("qU").focus();else saveCount()}else if(e.key==="Escape")resetSaisie()})});
+$("qU").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();saveCount()}else if(e.key==="Escape")resetSaisie()});
 $("qSave").addEventListener("click",saveCount);$("qCancel").addEventListener("click",resetSaisie);
 $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if(b)delCount(b.dataset.del)});
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
