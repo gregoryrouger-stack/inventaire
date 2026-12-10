@@ -125,6 +125,9 @@ tr.pend td{font-style:italic;color:var(--muted)}
 .tab:focus-visible{outline:2px solid var(--hot)}
 .confirm{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--hot-soft);color:var(--hot);border-radius:6px;padding:10px 12px;font-size:14px}
 .empty{color:var(--muted);padding:14px 4px}
+tr.miss td{background:var(--hot-soft)}
+td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 6px}
+.imp{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:8px 12px;background:var(--bg)}
 @media (max-width:600px){
   .band .gut{padding-block:10px;gap:8px 12px}
   .logo{padding:4px 12px}.logo img{height:28px}
@@ -257,6 +260,22 @@ tr.pend td{font-style:italic;color:var(--muted)}
         <thead><tr><th>Article</th><th>Libellé</th><th>Adresse</th><th class="num">Compté U</th><th>Détail (quantité, compteur)</th></tr></thead>
         <tbody id="recap"></tbody>
       </table></div>
+    </section>
+    <section class="card" id="ventesCard">
+      <h3>Intégrer les ventes de caisse</h3>
+      <div class="note">Fichier « Détail caisse » (Excel) : seules les lignes de la caisse de ce magasin sont prises (GONTI = Château-Gontier). Les articles sont reconnus par leur libellé et les quantités vendues sont <b>ajoutées</b> aux quantités comptées. À faire une seule fois par fichier, sur le PC du responsable.</div>
+      <div class="row"><label class="fld">Fichier caisse<input type="file" id="vFile" accept=".xlsx"></label></div>
+      <div id="vMsg"></div>
+      <div id="vPrev" hidden class="stack" style="display:flex;flex-direction:column;gap:10px">
+        <div class="stats" id="vStats"></div>
+        <div class="tbox" style="max-height:50vh"><table>
+          <thead><tr><th>Libellé caisse</th><th>Article de l'inventaire</th><th class="num">Quantité U</th></tr></thead>
+          <tbody id="vBody"></tbody>
+        </table></div>
+        <div class="note">Lignes en rouge : libellé introuvable dans l'inventaire. Saisissez le code article pour les rattacher, ou laissez vide pour les ignorer (bons d'achat, sacs, casse…).</div>
+        <div class="row"><button class="hot" id="vAdd">Ajouter les ventes aux quantités comptées</button><button class="ghost" id="vCancel">Annuler</button></div>
+      </div>
+      <div id="vDone"></div>
     </section>
     <section class="card">
       <h3>Exports</h3>
@@ -519,6 +538,7 @@ function renderCat(){
 
 /* ---------- synthèse ---------- */
 function renderRecap(){
+  if($("vDone"))renderImports();
   const {t}=totals(),m={};
   artList.forEach(a=>{const f=a.famille||"—";m[f]=m[f]||{n:0,d:0,miss:0};m[f].n++;if(t.has(a.article))m[f].d++;else m[f].miss++});
   $("famT").innerHTML=Object.entries(m).sort((a,b)=>b[1].n-a[1].n).map(([f,v])=>{const p=Math.round(v.d/v.n*100);return `<tr><td>${esc(f)}</td><td class="num">${v.n}</td><td class="num">${v.d}</td><td class="num">${v.miss}</td><td><div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p}%"></i></div><span class="note">${p}%</span></div></td></tr>`}).join("");
@@ -529,6 +549,66 @@ function renderRecap(){
   $("recap").innerHTML=list.slice(0,800).map(a=>{const c=t.has(a.article)?t.get(a.article):null;
     return `<tr><td class="code">${esc(a.article)}</td><td>${esc(a.libelle)}</td><td class="code muted">${esc(a.adresse||"")}</td><td class="num">${c===null?"—":`<b>${fmt(c)}</b>`}</td><td class="muted">${esc((det.get(a.article)||[]).map(x=>`${fmt(x.total_u)} (${x.compteur||"?"})`).join(" · "))}</td></tr>`}).join("")||`<tr><td colspan="5" class="empty">Aucun article dans ce filtre.</td></tr>`;
   $("xClose").textContent=inv.statut==="cloture"?"Rouvrir la saisie":"Clôturer l'inventaire";
+}
+/* ---------- ventes de caisse ---------- */
+const VENTE="Ventes caisse";
+const libKey=s=>norm(s).toUpperCase().replace(/,/g,".").replace(/[^A-Z0-9.%]+/g," ").trim();
+function caisseStore(c){const u=norm(c).toUpperCase();if(u.startsWith("GONTI")||u.includes("CHATEAU")||u==="CHT")return"CHT";if(u.includes("SABLE"))return"SABLE";if(u.includes("SEGRE"))return"SEGRE";return null}
+const cellVal=v=>v&&typeof v==="object"&&!(v instanceof Date)?(v.result??v.text??(v.richText?v.richText.map(x=>x.text).join(""):"")):v;
+let vData=null;
+async function loadVentes(f){
+  msg("vMsg","");$("vPrev").hidden=true;vData=null;
+  try{
+    const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());const ws=wb.worksheets[0];
+    let hdr=null,col={};
+    ws.eachRow((row,i)=>{if(hdr)return;const v=row.values.map(x=>libKey(cellVal(x)||""));if(v.includes("LIBELLE")&&v.some(x=>x.startsWith("QUANTITE"))){hdr=i;v.forEach((x,j)=>{if(x==="LIBELLE")col.lib=j;if(x.startsWith("QUANTITE"))col.q=j;if(x==="CAISSE")col.c=j;if(x.startsWith("DATE"))col.d=j})}});
+    if(!hdr||!col.lib||!col.q) throw new Error("Colonnes « Libellé » et « Quantité » introuvables : ce n'est pas un fichier Détail caisse.");
+    let caisse=null,date=null;const dates=new Set(),groups=new Map(),stores=new Set();
+    ws.eachRow((row,i)=>{if(i<=hdr)return;const g=j=>j?cellVal(row.getCell(j).value):null;
+      const c=g(col.c),d=g(col.d);if(c)caisse=String(c);if(d instanceof Date){date=d}else if(d&&/total/i.test(String(d)))return;
+      const lib=g(col.lib),q=Number(g(col.q));if(!lib||!isFinite(q))return;
+      const st=caisseStore(caisse||"");if(st)stores.add(st);if(st!==inv.magasin)return;
+      if(date)dates.add(date.toISOString().slice(0,10));
+      const k=libKey(lib),e=groups.get(k)||{lib:String(lib),q:0,n:0};e.q=r2(e.q+q);e.n++;groups.set(k,e)});
+    if(!groups.size) throw new Error(`Aucune ligne pour ${STORES[inv.magasin]} dans ce fichier (caisses trouvées : ${[...stores].map(x=>STORES[x]).join(", ")||"aucune"}).`);
+    const byLib=new Map();artList.forEach(a=>{const k=libKey(a.libelle);if(!byLib.has(k))byLib.set(k,a)});
+    const list=[...groups.values()].filter(e=>e.q!==0).map(e=>({...e,art:byLib.get(libKey(e.lib))||null,code:""}));
+    const ds=[...dates].sort();const label=`${VENTE} ${ds.length?ds.map(frDate).join(" + "):"(date inconnue)"}`;
+    vData={list,label};renderVentes();
+  }catch(e){msg("vMsg",e.message||"Lecture impossible.","err")}
+}
+function renderVentes(){
+  if(!vData)return;const L=vData.list,ok=L.filter(e=>e.art).length;
+  const done=allCounts().filter(c=>c.compteur===vData.label).length;
+  $("vStats").innerHTML=`<span class="pill">${esc(vData.label)} · ${esc(STORES[inv.magasin])}</span><span class="pill good"><b>${ok}</b> articles reconnus</span>${L.length-ok?`<span class="pill bad"><b>${L.length-ok}</b> libellés introuvables</span>`:""}<span class="pill">Total <b>${fmt(r2(L.filter(e=>e.art).reduce((s,e)=>s+e.q,0)))}</b> U</span>${done?`<span class="pill warn">Déjà intégré : ${done} lignes</span>`:""}`;
+  $("vBody").innerHTML=L.sort((a,b)=>(!!a.art-!!b.art)||a.lib.localeCompare(b.lib,"fr")).map((e,i)=>`<tr class="${e.art?"":"miss"}"><td>${esc(e.lib)}</td><td>${e.art?`<span class="code">${esc(e.art.article)}</span> ${esc(e.art.libelle)}`:`<input class="vcode" data-i="${i}" placeholder="Code article" value="${esc(e.code)}"> <span class="note" id="vc${i}"></span>`}</td><td class="num">${fmt(e.q)}</td></tr>`).join("");
+  $("vPrev").hidden=false;$("vAdd").disabled=inv.statut==="cloture"||!!done;
+  if(done)msg("vMsg",`Ces ventes sont déjà intégrées à l'inventaire. Pour les réintégrer, retirez d'abord « ${vData.label} » ci-dessous.`,"err");
+}
+async function addVentes(){
+  if(!vData)return;
+  const L=vData.list.map(e=>({...e,art:e.art||(e.code?arts.get([...arts.keys()].find(k=>nc(k)===nc(e.code)))||null:null)})).filter(e=>e.art);
+  if(!L.length){msg("vMsg","Aucun article à ajouter.","err");return}
+  $("vAdd").disabled=true;
+  try{
+    await refreshAll();
+    if(counts.some(c=>c.compteur===vData.label)){renderVentes();return}
+    const rows=L.map(e=>({inventaire_id:inv.id,article:e.art.article,zone:null,colis:0,unites:e.q,total_u:e.q,compteur:vData.label}));
+    for(let i=0;i<rows.length;i+=200) await api("annuel_comptage",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(rows.slice(i,i+200))});
+    await refreshAll();
+    msg("vMsg",`${rows.length} articles ajoutés (${fmt(r2(L.reduce((s,e)=>s+e.q,0)))} U) sous le nom « ${vData.label} ».`);
+    vData=null;$("vPrev").hidden=true;$("vFile").value="";renderRecap();renderStats();
+  }catch(e){msg("vMsg","Ajout impossible : "+e.message,"err");$("vAdd").disabled=false}
+}
+function renderImports(){
+  const g=new Map();allCounts().filter(c=>(c.compteur||"").startsWith(VENTE)).forEach(c=>{const e=g.get(c.compteur)||{n:0,q:0};e.n++;e.q=r2(e.q+c.total_u);g.set(c.compteur,e)});
+  $("vDone").innerHTML=[...g.entries()].map(([k,e])=>`<div class="imp"><b>${esc(k)}</b><span class="note">${e.n} articles · ${fmt(e.q)} U ajoutés</span>${inv.statut==="cloture"?"":`<button class="ghost small" data-vdel="${esc(k)}">${vDelAsk===k?"Confirmer le retrait":"Retirer ces ventes"}</button>`}</div>`).join("");
+}
+let vDelAsk=null;
+async function delVentes(k){
+  if(vDelAsk!==k){vDelAsk=k;renderImports();return}vDelAsk=null;
+  try{await api(`annuel_comptage?inventaire_id=eq.${inv.id}&compteur=eq.${encodeURIComponent(k)}`,{method:"DELETE",headers:{Prefer:"return=minimal"}});await refreshAll();msg("vMsg",`« ${k} » retiré de l'inventaire.`);renderRecap();renderStats()}
+  catch(e){msg("vMsg","Retrait impossible : "+e.message,"err")}
 }
 async function refreshAll(){
   await flush();
@@ -618,6 +698,12 @@ $("xConfirm").addEventListener("click",e=>{if(e.target.id==="xYes")toggleClose()
   if(e.target.id==="xDelYes")delInvGo();if(e.target.id==="xDelNo"){delete $("xConfirm").dataset.del;$("xConfirm").innerHTML=""}});
 $("xConfirm").addEventListener("keydown",e=>{if(e.target.id==="xDelTxt"&&e.key==="Enter")delInvGo()});
 $("xDel").addEventListener("click",delInv);
+$("vFile").addEventListener("change",()=>{const f=$("vFile").files[0];if(f)loadVentes(f)});
+$("vAdd").addEventListener("click",addVentes);
+$("vCancel").addEventListener("click",()=>{vData=null;$("vPrev").hidden=true;$("vFile").value="";msg("vMsg","")});
+$("vBody").addEventListener("input",e=>{const t=e.target;if(!t.classList.contains("vcode"))return;const L=vData.list,i=+t.dataset.i;L[i].code=t.value.trim();
+  const k=[...arts.keys()].find(x=>nc(x)===nc(L[i].code));$("vc"+i).textContent=L[i].code?(k?arts.get(k).libelle:"code inconnu"):""});
+$("vDone").addEventListener("click",e=>{const b=e.target.closest("[data-vdel]");if(b)delVentes(b.dataset.vdel)});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){flush();poll()}});
 
 setNet();
