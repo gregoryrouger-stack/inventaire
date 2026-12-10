@@ -156,11 +156,15 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
 <main class="gut" id="vCfg" hidden>
   <section class="card top">
     <h2>Connexion</h2>
-    <div class="note">Mêmes informations que dans Inventaire tournant (étape 1 › Connexion Supabase). À faire une fois par PC.</div>
+    <div class="note">À faire une seule fois par PC ou téléphone. Le plus simple : ouvrir le <b>lien d'installation</b> copié depuis un poste déjà connecté (page d'accueil › « Installer un autre poste ») : la page s'ouvre déjà connectée.</div>
     <div class="row">
-      <label class="fld" style="flex:1 1 320px">URL du projet<input type="text" id="cUrl" placeholder="https://xxxxxxxx.supabase.co" autocomplete="off"></label>
+      <label class="fld" style="flex:1 1 320px">URL du projet<input type="text" id="cUrl" value="https://fdzrfupfxzjmmorfnwfx.supabase.co" autocomplete="off"></label>
+      <button class="ghost small" id="cCopyUrl" style="margin-bottom:2px">Copier l'URL</button>
+    </div>
+    <div class="row">
       <label class="fld" style="flex:1 1 320px">Clé publique<input type="password" id="cKey" placeholder="sb_publishable_…" autocomplete="off"></label>
     </div>
+    <div class="note">La clé publique se trouve dans Supabase › Project Settings › API Keys (clé « Publishable »), ou sur un poste déjà connecté via « Installer un autre poste ».</div>
     <div class="row"><button id="cSave">Se connecter</button></div>
     <div id="cMsg"></div>
   </section>
@@ -190,6 +194,19 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
       <button class="hot" id="nCreate">Créer l'inventaire</button>
     </div>
     <div id="nMsg"></div>
+  </section>
+  <section class="card">
+    <h3>Installer un autre poste</h3>
+    <div class="note">Copiez le lien d'installation et envoyez-le-vous (mail, SMS, Teams), puis ouvrez-le sur l'autre PC ou téléphone : la page s'ouvre déjà connectée, sans rien saisir. Le lien contient la clé d'accès : ne le partagez qu'avec l'équipe FestiCave.</div>
+    <div class="row"><button id="hLink">Copier le lien d'installation</button><button class="ghost" id="hShowKey">Afficher l'URL et la clé</button></div>
+    <div id="hLinkBox" hidden class="stack" style="display:flex;flex-direction:column;gap:8px">
+      <label class="fld">Lien d'installation<input type="text" id="hLinkTxt" readonly></label>
+    </div>
+    <div id="hKeyBox" hidden class="row">
+      <label class="fld" style="flex:1 1 300px">URL du projet<input type="text" id="hUrlTxt" readonly></label>
+      <label class="fld" style="flex:1 1 300px">Clé publique<input type="text" id="hKeyTxt" readonly></label>
+    </div>
+    <div id="hLinkMsg"></div>
   </section>
   <div class="row"><button class="ghost small" id="hCfg">Paramètres de connexion</button></div>
 </main>
@@ -272,7 +289,7 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
           <thead><tr><th>Libellé caisse</th><th>Article de l'inventaire</th><th class="num">Quantité U</th></tr></thead>
           <tbody id="vBody"></tbody>
         </table></div>
-        <div class="note">Lignes en rouge : libellé introuvable dans l'inventaire. Saisissez le code article pour les rattacher, ou laissez vide pour les ignorer (bons d'achat, sacs, casse…).</div>
+        <div class="note">Lignes en rouge : article absent de l'inventaire (nouvelle référence, coffret, casse, bon d'achat…). Elles sont ignorées, sauf si vous cochez « l'ajouter quand même » : l'article est alors ajouté à l'inventaire comme article hors liste, avec la quantité vendue.</div>
         <div class="row"><button class="hot" id="vAdd">Ajouter les ventes aux quantités comptées</button><button class="ghost" id="vCancel">Annuler</button></div>
       </div>
       <div id="vDone"></div>
@@ -561,18 +578,19 @@ async function loadVentes(f){
   try{
     const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());const ws=wb.worksheets[0];
     let hdr=null,col={};
-    ws.eachRow((row,i)=>{if(hdr)return;const v=row.values.map(x=>libKey(cellVal(x)||""));if(v.includes("LIBELLE")&&v.some(x=>x.startsWith("QUANTITE"))){hdr=i;v.forEach((x,j)=>{if(x==="LIBELLE")col.lib=j;if(x.startsWith("QUANTITE"))col.q=j;if(x==="CAISSE")col.c=j;if(x.startsWith("DATE"))col.d=j})}});
+    ws.eachRow((row,i)=>{if(hdr)return;const v=row.values.map(x=>libKey(cellVal(x)||""));if(v.includes("LIBELLE")&&v.some(x=>x.startsWith("QUANTITE"))){hdr=i;v.forEach((x,j)=>{if(x==="LIBELLE")col.lib=j;if(x.startsWith("QUANTITE"))col.q=j;if(x==="CAISSE")col.c=j;if(x==="CODE ARTICLE"||x==="CODE ART"||x==="ARTICLE")col.code=j;if(x.startsWith("DATE"))col.d=j})}});
     if(!hdr||!col.lib||!col.q) throw new Error("Colonnes « Libellé » et « Quantité » introuvables : ce n'est pas un fichier Détail caisse.");
     let caisse=null,date=null;const dates=new Set(),groups=new Map(),stores=new Set();
     ws.eachRow((row,i)=>{if(i<=hdr)return;const g=j=>j?cellVal(row.getCell(j).value):null;
       const c=g(col.c),d=g(col.d);if(c)caisse=String(c);if(d instanceof Date){date=d}else if(d&&/total/i.test(String(d)))return;
-      const lib=g(col.lib),q=Number(g(col.q));if(!lib||!isFinite(q))return;
+      const lib=g(col.lib),q=Number(g(col.q)),code=col.code?String(g(col.code)??"").trim():"";if(!lib||!isFinite(q))return;
       const st=caisseStore(caisse||"");if(st)stores.add(st);if(st!==inv.magasin)return;
       if(date)dates.add(date.toISOString().slice(0,10));
-      const k=libKey(lib),e=groups.get(k)||{lib:String(lib),q:0,n:0};e.q=r2(e.q+q);e.n++;groups.set(k,e)});
+      const k=code?"#"+nc(code):libKey(lib),e=groups.get(k)||{lib:String(lib),src:code,q:0,n:0};e.q=r2(e.q+q);e.n++;groups.set(k,e)});
     if(!groups.size) throw new Error(`Aucune ligne pour ${STORES[inv.magasin]} dans ce fichier (caisses trouvées : ${[...stores].map(x=>STORES[x]).join(", ")||"aucune"}).`);
     const byLib=new Map();artList.forEach(a=>{const k=libKey(a.libelle);if(!byLib.has(k))byLib.set(k,a)});
-    const list=[...groups.values()].filter(e=>e.q!==0).map(e=>({...e,art:byLib.get(libKey(e.lib))||null,code:""}));
+    const byCode=new Map();artList.forEach(a=>byCode.set(nc(a.article),a));
+    const list=[...groups.values()].filter(e=>e.q!==0).map(e=>({...e,art:(e.src&&byCode.get(nc(e.src)))||(!e.src&&byLib.get(libKey(e.lib)))||null,code:"",add:false}));
     const ds=[...dates].sort();const label=`${VENTE} ${ds.length?ds.map(frDate).join(" + "):"(date inconnue)"}`;
     vData={list,label};renderVentes();
   }catch(e){msg("vMsg",e.message||"Lecture impossible.","err")}
@@ -580,13 +598,17 @@ async function loadVentes(f){
 function renderVentes(){
   if(!vData)return;const L=vData.list,ok=L.filter(e=>e.art).length;
   const done=allCounts().filter(c=>c.compteur===vData.label).length;
-  $("vStats").innerHTML=`<span class="pill">${esc(vData.label)} · ${esc(STORES[inv.magasin])}</span><span class="pill good"><b>${ok}</b> articles reconnus</span>${L.length-ok?`<span class="pill bad"><b>${L.length-ok}</b> libellés introuvables</span>`:""}<span class="pill">Total <b>${fmt(r2(L.filter(e=>e.art).reduce((s,e)=>s+e.q,0)))}</b> U</span>${done?`<span class="pill warn">Déjà intégré : ${done} lignes</span>`:""}`;
-  $("vBody").innerHTML=L.sort((a,b)=>(!!a.art-!!b.art)||a.lib.localeCompare(b.lib,"fr")).map((e,i)=>`<tr class="${e.art?"":"miss"}"><td>${esc(e.lib)}</td><td>${e.art?`<span class="code">${esc(e.art.article)}</span> ${esc(e.art.libelle)}`:`<input class="vcode" data-i="${i}" placeholder="Code article" value="${esc(e.code)}"> <span class="note" id="vc${i}"></span>`}</td><td class="num">${fmt(e.q)}</td></tr>`).join("");
+  $("vStats").innerHTML=`<span class="pill">${esc(vData.label)} · ${esc(STORES[inv.magasin])}</span><span class="pill good"><b>${ok}</b> articles reconnus</span>${L.length-ok?`<span class="pill bad"><b>${L.length-ok}</b> absents de l'inventaire</span>`:""}<span class="pill">Total <b>${fmt(r2(L.filter(e=>e.art).reduce((s,e)=>s+e.q,0)))}</b> U</span>${done?`<span class="pill warn">Déjà intégré : ${done} lignes</span>`:""}`;
+  $("vBody").innerHTML=L.sort((a,b)=>(!!a.art-!!b.art)||a.lib.localeCompare(b.lib,"fr")).map((e,i)=>`<tr class="${e.art?"":"miss"}"><td>${esc(e.lib)}</td><td>${e.art?`<span class="code">${esc(e.art.article)}</span> ${esc(e.art.libelle)}`:(e.src?`<label class="chk" style="font-size:13px"><input type="checkbox" class="vadd" data-i="${i}" ${e.add?"checked":""}> <span class="code">${esc(e.src)}</span> absent du fichier articles : l'ajouter quand même</label>`:`<input class="vcode" data-i="${i}" placeholder="Code article" value="${esc(e.code)}"> <span class="note" id="vc${i}"></span>`)}</td><td class="num">${fmt(e.q)}</td></tr>`).join("");
   $("vPrev").hidden=false;$("vAdd").disabled=inv.statut==="cloture"||!!done;
   if(done)msg("vMsg",`Ces ventes sont déjà intégrées à l'inventaire. Pour les réintégrer, retirez d'abord « ${vData.label} » ci-dessous.`,"err");
 }
 async function addVentes(){
   if(!vData)return;
+  const extra=vData.list.filter(e=>!e.art&&e.src&&e.add);
+  try{for(const e of extra){const a={inventaire_id:inv.id,article:e.src,libelle:e.lib,unite:"",unite_u:"",cdt:1,stock_u:0,fam_code:"",famille:"Hors fichier articles",sous_famille:"",adresse:"",hors_stock:true};
+    if(!arts.has(e.src)){await api("annuel_article",{method:"POST",headers:{Prefer:"return=minimal,resolution=ignore-duplicates"},body:JSON.stringify(a)});a.key=norm(a.article+" "+a.libelle);arts.set(a.article,a);artList.push(a)}e.art=arts.get(e.src)}}
+  catch(err){msg("vMsg","Ajout des articles hors liste impossible : "+err.message,"err");return}
   const L=vData.list.map(e=>({...e,art:e.art||(e.code?arts.get([...arts.keys()].find(k=>nc(k)===nc(e.code)))||null:null)})).filter(e=>e.art);
   if(!L.length){msg("vMsg","Aucun article à ajouter.","err");return}
   $("vAdd").disabled=true;
@@ -665,6 +687,14 @@ async function toggleClose(){
 
 /* ---------- événements ---------- */
 $("cSave").addEventListener("click",async()=>{const u=$("cUrl").value.trim().replace(/\/rest\/v1\/?$/,"").replace(/\/+$/,""),k=$("cKey").value.replace(/\s+/g,"");if(!/^https:\/\//.test(u)||!k){msg("cMsg","Renseignez l'URL et la clé publique.","err");return}const old=cfg;cfg={u,k};try{await api("annuel_inventaire?select=id&limit=1");lsSet("annuel-cfg",cfg);loadHome()}catch(e){cfg=old;msg("cMsg",(e.status===404?"Connexion OK mais tables absentes : lancez supabase_inventaire_annuel.sql. ":"Connexion refusée : ")+e.message,"err")}});
+async function copyTxt(inp,okMsg,el){
+  try{await navigator.clipboard.writeText(inp.value);msg(el,okMsg)}catch(e){inp.focus();inp.select();msg(el,"Texte sélectionné : faites Ctrl + C pour le copier.")}
+}
+function installLink(){const c=btoa(unescape(encodeURIComponent(JSON.stringify({u:cfg.u,k:cfg.k})))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");return location.href.split("#")[0]+"#c="+c}
+$("hLink").addEventListener("click",()=>{if(!cfg)return;$("hLinkTxt").value=installLink();$("hLinkBox").hidden=false;copyTxt($("hLinkTxt"),"Lien d'installation copié : collez-le dans un mail ou un message pour l'ouvrir sur l'autre poste.","hLinkMsg")});
+$("hShowKey").addEventListener("click",()=>{if(!cfg)return;const on=$("hKeyBox").hidden;$("hKeyBox").hidden=!on;$("hUrlTxt").value=cfg.u;$("hKeyTxt").value=cfg.k;$("hShowKey").textContent=on?"Masquer l'URL et la clé":"Afficher l'URL et la clé"});
+["hUrlTxt","hKeyTxt","hLinkTxt"].forEach(id=>$(id).addEventListener("focus",e=>e.target.select()));
+$("cCopyUrl").addEventListener("click",()=>copyTxt($("cUrl"),"URL copiée.","cMsg"));
 $("hCfg").addEventListener("click",()=>{show("vCfg");if(cfg){$("cUrl").value=cfg.u;$("cKey").value=cfg.k}});
 $("stores").addEventListener("click",e=>{const b=e.target.closest(".store");if(!b)return;store=b.dataset.s;lsSet("annuel-store",store);loadHome()});
 $("invList").addEventListener("click",e=>{const b=e.target.closest("[data-open]");if(b)openInv(b.dataset.open)});
@@ -701,6 +731,7 @@ $("xDel").addEventListener("click",delInv);
 $("vFile").addEventListener("change",()=>{const f=$("vFile").files[0];if(f)loadVentes(f)});
 $("vAdd").addEventListener("click",addVentes);
 $("vCancel").addEventListener("click",()=>{vData=null;$("vPrev").hidden=true;$("vFile").value="";msg("vMsg","")});
+$("vBody").addEventListener("change",e=>{const t=e.target;if(t.classList.contains("vadd"))vData.list[+t.dataset.i].add=t.checked});
 $("vBody").addEventListener("input",e=>{const t=e.target;if(!t.classList.contains("vcode"))return;const L=vData.list,i=+t.dataset.i;L[i].code=t.value.trim();
   const k=[...arts.keys()].find(x=>nc(x)===nc(L[i].code));$("vc"+i).textContent=L[i].code?(k?arts.get(k).libelle:"code inconnu"):""});
 $("vDone").addEventListener("click",e=>{const b=e.target.closest("[data-vdel]");if(b)delVentes(b.dataset.vdel)});
