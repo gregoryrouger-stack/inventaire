@@ -146,6 +146,16 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
 #famBox>summary::-webkit-details-marker{display:none}
 #famBox>summary::before{content:"▸";color:var(--muted,#55687a);transition:transform .15s;display:inline-block}
 #famBox[open]>summary::before{transform:rotate(90deg)}
+.theoBar{display:grid;grid-template-columns:1fr 1.3fr;gap:14px;margin-top:12px}
+.theoBar[hidden]{display:none}
+.tb-part{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:var(--bg)}
+.tb-h{font-weight:700;text-transform:uppercase;font-size:12px;letter-spacing:.04em;color:var(--accent)}
+.tb-v{font-size:18px;font-weight:700}
+.tb-link{color:var(--accent);text-decoration:underline;cursor:pointer;font-size:13px;margin-top:2px}
+.tb-radio{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.tb-radio label{display:flex;gap:6px;align-items:baseline;cursor:pointer}
+#pdfEcarts{margin-top:4px}
+@media (max-width:800px){.theoBar{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -282,11 +292,21 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
           <label class="chk" style="font-size:14px"><input type="checkbox" id="rTheo"> Stock théorique (responsable)</label>
         </div>
       </div>
-      <div class="row" id="theoBar" hidden style="align-items:center">
-        <span class="note" id="theoInfo"></span>
-        <label class="fld" style="font-size:12px">Mettre à jour depuis ARTICLE.CSV<input type="file" id="theoFile" accept=".csv,.txt"></label>
-        <label class="chk" style="font-size:14px;margin-left:auto"><input type="checkbox" id="pdfNc"> inclure les non comptés</label>
-        <button class="hot" id="pdfEcarts">PDF des écarts</button>
+      <div id="theoBar" hidden class="theoBar">
+        <div class="tb-part">
+          <div class="tb-h">Stock théorique</div>
+          <div class="tb-v" id="theoInfo"></div>
+          <div class="note">Repris d'ARTICLE.CSV (colonne Qut Origine) · visible uniquement ici</div>
+          <label class="tb-link">Remplacer par un ARTICLE.CSV plus récent<input type="file" id="theoFile" accept=".csv,.txt" hidden></label>
+        </div>
+        <div class="tb-part">
+          <div class="tb-h">PDF des écarts</div>
+          <div class="tb-radio">
+            <label><input type="radio" name="pdfScope" value="0" checked> Articles comptés uniquement</label>
+            <label><input type="radio" name="pdfScope" value="1" id="pdfNc"> Ajouter les articles jamais comptés <span class="note">(utile en fin d'inventaire pour repérer les oublis)</span></label>
+          </div>
+          <button class="hot" id="pdfEcarts">Générer le PDF des écarts</button>
+        </div>
       </div>
       <div id="theoMsg"></div>
       <div class="tbox"><table>
@@ -583,7 +603,7 @@ function renderRecap(){
   document.querySelectorAll("#rShow .theo").forEach(o=>o.hidden=!theo);
   if(!theo&&["ecart","todostock"].includes($("rShow").value))$("rShow").value="done";
   $("theoBar").hidden=!theo;
-  if(theo){const withStock=artList.filter(a=>a.stock_u!==0).length;$("theoInfo").textContent=withStock?`Stock théorique repris d'ARTICLE.CSV (colonne Qut Origine) : ${withStock} articles avec stock. Visible uniquement ici, jamais sur l'écran de saisie.`:"Aucun stock théorique dans cet inventaire (créé avant cette version) : chargez ARTICLE.CSV pour l'ajouter."}
+  if(theo){const withStock=artList.filter(a=>a.stock_u!==0).length;$("theoInfo").textContent=withStock?`${withStock} articles avec stock`:"Aucun stock théorique : chargez ARTICLE.CSV ci-dessous"}
   $("recapHead").innerHTML=`<tr><th>Article</th><th>Libellé</th><th>Adresse</th>${theo?`<th class="num">Théo U</th>`:""}<th class="num">Compté U</th>${theo?`<th class="num">Écart U</th>`:""}<th>Détail (quantité, compteur)</th></tr>`;
   let list=catFilter(artList,"",$("rFam").value,$("rShow").value,t);
   list=$("rShow").value==="ecart"?list.sort((a,b)=>Math.abs(r2((t.get(b.article)||0)-b.stock_u))-Math.abs(r2((t.get(a.article)||0)-a.stock_u))):sortArts(list,"adr");
