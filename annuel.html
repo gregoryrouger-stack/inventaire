@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
 /* Layout: bandeau marine/rouge ; écran de saisie en deux colonnes (saisie + mes saisies à gauche, catalogue à droite) ; synthèse en pleine largeur */
 :root{
@@ -269,12 +271,20 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
     <section class="card">
       <div class="row between"><h3>Détail des comptages</h3>
         <div class="row">
-          <label class="fld">Afficher<select id="rShow"><option value="done">Comptés</option><option value="todo">Non comptés</option><option value="all">Tous</option></select></label>
+          <label class="fld">Afficher<select id="rShow"><option value="done">Comptés</option><option value="todo">Non comptés</option><option value="all">Tous</option><option value="ecart" class="theo">Avec écart (stock théorique)</option><option value="todostock" class="theo">Non comptés avec stock</option></select></label>
           <label class="fld">Famille<select id="rFam"><option value="">Toutes</option></select></label>
+          <label class="chk" style="font-size:14px"><input type="checkbox" id="rTheo"> Stock théorique (responsable)</label>
         </div>
       </div>
+      <div class="row" id="theoBar" hidden style="align-items:center">
+        <span class="note" id="theoInfo"></span>
+        <label class="fld" style="font-size:12px">Mettre à jour depuis ARTICLE.CSV<input type="file" id="theoFile" accept=".csv,.txt"></label>
+        <label class="chk" style="font-size:14px;margin-left:auto"><input type="checkbox" id="pdfNc"> inclure les non comptés</label>
+        <button class="hot" id="pdfEcarts">PDF des écarts</button>
+      </div>
+      <div id="theoMsg"></div>
       <div class="tbox"><table>
-        <thead><tr><th>Article</th><th>Libellé</th><th>Adresse</th><th class="num">Compté U</th><th>Détail (quantité, compteur)</th></tr></thead>
+        <thead id="recapHead"></thead>
         <tbody id="recap"></tbody>
       </table></div>
     </section>
@@ -370,14 +380,14 @@ function parseArticles(text){
   let magasin=null,date=null;
   for(let i=0;i<hi;i++){const m=L[i].match(/^\s*([^;]+);\s*(\d{2})\/(\d{2})\/(\d{4})/);if(m){magasin=storeOf(m[1]);date=`${m[4]}-${m[3]}-${m[2]}`}}
   const head=L[hi].split(";").map(h=>norm(h).replace(/[^a-z]/g,"")),ix=n=>head.indexOf(n);
-  const c={mag:ix("codemagasin"),art:ix("codearticle"),lib:ix("libellearticle"),fam:ix("famille"),sf:ix("ssfamille"),adr:ix("adressepicking"),zp:ix("zonepick"),cc:ix("cdtc"),qc:ix("qtec"),cu:ix("cdtu")};
+  const c={mag:ix("codemagasin"),art:ix("codearticle"),lib:ix("libellearticle"),fam:ix("famille"),sf:ix("ssfamille"),adr:ix("adressepicking"),zp:ix("zonepick"),cc:ix("cdtc"),qc:ix("qtec"),cu:ix("cdtu"),qo:ix("qutorigine")};
   if(c.art<0||c.lib<0) throw new Error("Colonnes « Code Article » / « Libellé Article » introuvables.");
   const out=[],seen=new Set();
   for(let i=hi+1;i<L.length;i++){
     const f=L[i].split(";"),g=k=>c[k]>=0?(f[c[k]]||"").trim():"";const a=g("art");if(!a||seen.has(a))continue;seen.add(a);
     if(!magasin&&g("mag"))magasin=storeOf(g("mag"));
     const zp=g("zp"),adr=g("adr").replace(/\s+/g," ").trim();
-    out.push({article:a,libelle:g("lib"),unite:g("cc"),unite_u:g("cu"),cdt:num(g("qc"))||1,stock_u:0,fam_code:g("fam"),famille:FAM[g("fam")]||("Famille "+g("fam")),sous_famille:g("sf"),adresse:(zp&&zp!=="XX")?adr:""});
+    out.push({article:a,libelle:g("lib"),unite:g("cc"),unite_u:g("cu"),cdt:num(g("qc"))||1,stock_u:(c.qo>=0?(Number.isNaN(num(g("qo")))?0:(num(g("qo"))||0)):0),fam_code:g("fam"),famille:FAM[g("fam")]||("Famille "+g("fam")),sous_famille:g("sf"),adresse:(zp&&zp!=="XX")?adr:""});
   }
   return {rows:out,magasin,date};
 }
@@ -562,9 +572,16 @@ function renderRecap(){
   const by={};allCounts().forEach(c=>{const k=c.compteur||"?";by[k]=(by[k]||0)+1});
   $("postes").textContent="Saisies par compteur : "+(Object.entries(by).map(([k,v])=>`${k} ${v}`).join(" · ")||"aucune");
   const det=new Map();allCounts().forEach(c=>{const l=det.get(c.article)||[];l.push(c);det.set(c.article,l)});
-  const list=sortArts(catFilter(artList,"",$("rFam").value,$("rShow").value,t),"adr");
-  $("recap").innerHTML=list.slice(0,800).map(a=>{const c=t.has(a.article)?t.get(a.article):null;
-    return `<tr><td class="code">${esc(a.article)}</td><td>${esc(a.libelle)}</td><td class="code muted">${esc(a.adresse||"")}</td><td class="num">${c===null?"—":`<b>${fmt(c)}</b>`}</td><td class="muted">${esc((det.get(a.article)||[]).map(x=>`${fmt(x.total_u)} (${x.compteur||"?"})`).join(" · "))}</td></tr>`}).join("")||`<tr><td colspan="5" class="empty">Aucun article dans ce filtre.</td></tr>`;
+  const theo=$("rTheo").checked;
+  document.querySelectorAll("#rShow .theo").forEach(o=>o.hidden=!theo);
+  if(!theo&&["ecart","todostock"].includes($("rShow").value))$("rShow").value="done";
+  $("theoBar").hidden=!theo;
+  if(theo){const withStock=artList.filter(a=>a.stock_u!==0).length;$("theoInfo").textContent=withStock?`Stock théorique repris d'ARTICLE.CSV (colonne Qut Origine) : ${withStock} articles avec stock. Visible uniquement ici, jamais sur l'écran de saisie.`:"Aucun stock théorique dans cet inventaire (créé avant cette version) : chargez ARTICLE.CSV pour l'ajouter."}
+  $("recapHead").innerHTML=`<tr><th>Article</th><th>Libellé</th><th>Adresse</th>${theo?`<th class="num">Théo U</th>`:""}<th class="num">Compté U</th>${theo?`<th class="num">Écart U</th>`:""}<th>Détail (quantité, compteur)</th></tr>`;
+  let list=catFilter(artList,"",$("rFam").value,$("rShow").value,t);
+  list=$("rShow").value==="ecart"?list.sort((a,b)=>Math.abs(r2((t.get(b.article)||0)-b.stock_u))-Math.abs(r2((t.get(a.article)||0)-a.stock_u))):sortArts(list,"adr");
+  $("recap").innerHTML=list.slice(0,800).map(a=>{const c=t.has(a.article)?t.get(a.article):null,e=r2((c||0)-a.stock_u);
+    return `<tr><td class="code">${esc(a.article)}</td><td>${esc(a.libelle)}</td><td class="code muted">${esc(a.adresse||"")}</td>${theo?`<td class="num">${fmt(a.stock_u)}</td>`:""}<td class="num">${c===null?"—":`<b>${fmt(c)}</b>`}</td>${theo?`<td class="num ${e<0?"neg":e>0?"pos":""}">${e>0?"+":""}${fmt(e)}</td>`:""}<td class="muted">${esc((det.get(a.article)||[]).map(x=>`${fmt(x.total_u)} (${x.compteur||"?"})`).join(" · "))}</td></tr>`}).join("")||`<tr><td colspan="7" class="empty">Aucun article dans ce filtre.</td></tr>`;
   $("xClose").textContent=inv.statut==="cloture"?"Rouvrir la saisie":"Clôturer l'inventaire";
 }
 /* ---------- ventes de caisse ---------- */
@@ -632,6 +649,41 @@ async function delVentes(k){
   try{await api(`annuel_comptage?inventaire_id=eq.${inv.id}&compteur=eq.${encodeURIComponent(k)}`,{method:"DELETE",headers:{Prefer:"return=minimal"}});await refreshAll();msg("vMsg",`« ${k} » retiré de l'inventaire.`);renderRecap();renderStats()}
   catch(e){msg("vMsg","Retrait impossible : "+e.message,"err")}
 }
+/* ---------- PDF des écarts ---------- */
+const pf=n=>fmt(n).replace(/[\u202f\u00a0]/g," ");
+async function pdfEcarts(){
+  if(!window.jspdf){msg("theoMsg","Module PDF non chargé (connexion internet ?). Rechargez la page.","err");return}
+  try{await refreshAll()}catch(e){msg("theoMsg","Impossible de relire les dernières saisies (réseau ?).","err");return}
+  if(!artList.some(a=>a.stock_u!==0)){msg("theoMsg","Pas de stock théorique dans cet inventaire : chargez d'abord ARTICLE.CSV ci-dessus.","err");return}
+  const {t}=totals(),fam=$("rFam").value;
+  const per=new Map();allCounts().forEach(c=>{const m=per.get(c.article)||new Map();m.set(c.compteur||"?",r2((m.get(c.compteur||"?")||0)+c.total_u));per.set(c.article,m)});
+  const withNc=$("pdfNc").checked;
+  const rows=artList.filter(a=>(!fam||a.famille===fam)&&(withNc||t.has(a.article))&&r2((t.get(a.article)||0)-a.stock_u)!==0)
+    .map(a=>{const c=t.get(a.article)||0;return {a,c,e:r2(c-a.stock_u),d:[...(per.get(a.article)||new Map()).entries()].map(([k,v])=>`${k} ${pf(v)}`).join("  ·  ")}})
+    .sort((x,y)=>Math.abs(y.e)-Math.abs(x.e));
+  const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+  const W=doc.internal.pageSize.getWidth(),now=new Date();
+  const net=r2(rows.reduce((s,x)=>s+x.e,0)),nc0=rows.filter(x=>!t.has(x.a.article)).length;
+  doc.setFont("helvetica","bold");doc.setFontSize(16);doc.setTextColor(0,62,101);doc.text("Inventaire annuel – liste des écarts",12,15);
+  doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(40,40,40);
+  doc.text(`${inv.libelle} · ${STORES[inv.magasin]} · inventaire du ${frDate(inv.date_inventaire)}${fam?` · famille ${fam}`:""}`,12,21);
+  doc.text(`${rows.length} articles en écart${withNc?` (dont ${nc0} non comptés)`:" parmi les articles comptés"} · écart net ${net>0?"+":""}${pf(net)} U · édité le ${now.toLocaleDateString("fr-FR")} à ${now.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}`,12,26);
+  const by={};allCounts().forEach(c=>{const k=c.compteur||"?";by[k]=(by[k]||0)+1});
+  doc.setTextColor(85,104,122);doc.text("Saisies par compteur : "+(Object.entries(by).map(([k,v])=>`${k} ${v}`).join(" · ")||"aucune"),12,31);
+  doc.autoTable({startY:35,margin:{left:10,right:10,bottom:14},
+    head:[["Article","Libellé","Théo U","Compté U","Écart U","Comptages par compteur","Recompté"]],
+    body:rows.map(x=>[x.a.article,x.a.libelle,pf(x.a.stock_u),t.has(x.a.article)?pf(x.c):"—",(x.e>0?"+":"")+pf(x.e),x.d||"non compté",""]),
+    styles:{font:"helvetica",fontSize:8,cellPadding:1.6,lineColor:[201,211,221],lineWidth:0.15,valign:"middle"},
+    headStyles:{fillColor:[0,62,101],textColor:255,fontStyle:"bold"},
+    alternateRowStyles:{fillColor:[245,247,250]},
+    columnStyles:{0:{cellWidth:17,font:"courier"},1:{cellWidth:90},2:{cellWidth:15,halign:"right"},3:{cellWidth:17,halign:"right",fontStyle:"bold"},4:{cellWidth:16,halign:"right",fontStyle:"bold"},5:{cellWidth:"auto"},6:{cellWidth:20}},
+    didParseCell:d=>{if(d.section==="body"&&d.column.index===4){const v=rows[d.row.index].e;d.cell.styles.textColor=v<0?[189,39,51]:[29,107,69]}if(d.section==="body"&&d.column.index===5&&!t.has(rows[d.row.index].a.article))d.cell.styles.textColor=[189,39,51]},
+    didDrawPage:()=>{const p=doc.internal.getCurrentPageInfo().pageNumber;doc.setFontSize(8);doc.setTextColor(120);doc.text(`FestiCave · ${STORES[inv.magasin]} · liste des écarts`,10,doc.internal.pageSize.getHeight()-6);doc.text(`Page ${p}`,W-10,doc.internal.pageSize.getHeight()-6,{align:"right"})}
+  });
+  if(!rows.length){doc.setFontSize(11);doc.setTextColor(29,107,69);doc.text("Aucun écart.",12,45)}
+  saveFile(`Ecarts_inventaire_${inv.magasin}_${inv.date_inventaire}${fam?"_"+slug(fam):""}.pdf`,doc.output("blob"));
+  msg("theoMsg",`PDF des écarts enregistré : ${rows.length} articles${fam?` (famille ${fam})`:""}.`);
+}
 async function refreshAll(){
   await flush();
   counts=await getAll(`annuel_comptage?select=*&inventaire_id=eq.${inv.id}&order=id`);counts.forEach(fixC);lastId=counts.reduce((m,c)=>Math.max(m,c.id),lastId);
@@ -653,9 +705,9 @@ async function exportXlsx(){
   const {t,z}=totals(),wb=new ExcelJS.Workbook(),font={name:"Arial",size:10},bold={...font,bold:true},thin={style:"thin",color:{argb:"FFC9D3DD"}},border={top:thin,bottom:thin,left:thin,right:thin};
   const head=(ws,cols)=>{const h=ws.addRow(cols);h.eachCell(c=>{c.font={...bold,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF003E65"}};c.border=border});ws.views=[{state:"frozen",ySplit:1}]};
   const ws=wb.addWorksheet("Synthèse");ws.columns=[{width:11},{width:56},{width:26},{width:14},{width:8},{width:6},{width:12},{width:30}];
-  head(ws,["Article","Libellé","Famille","Adresse","Unité","Cdt","Compté U","Compté par"]);
-  sortArts(artList,"code").forEach(a=>{const row=ws.addRow([a.article,a.libelle,a.famille,a.adresse||"",a.unite||"",a.cdt,Math.round(t.get(a.article)||0),[...(z.get(a.article)||[])].join(", ")]);row.eachCell({includeEmpty:true},c=>{c.font=font;c.border=border});row.getCell(1).numFmt="@";if(!t.has(a.article))row.getCell(7).font={...font,color:{argb:"FFBD2733"}}});
-  ws.autoFilter={from:"A1",to:`H${artList.length+1}`};
+  head(ws,["Article","Libellé","Famille","Adresse","Unité","Cdt","Compté U","Compté par","Théo U","Écart U"]);
+  sortArts(artList,"code").forEach((a,i)=>{const R=i+2,row=ws.addRow([a.article,a.libelle,a.famille,a.adresse||"",a.unite||"",a.cdt,Math.round(t.get(a.article)||0),[...(z.get(a.article)||[])].join(", "),a.stock_u,{formula:`G${R}-I${R}`}]);row.eachCell({includeEmpty:true},c=>{c.font=font;c.border=border});row.getCell(1).numFmt="@";if(!t.has(a.article))row.getCell(7).font={...font,color:{argb:"FFBD2733"}}});
+  ws.autoFilter={from:"A1",to:`J${artList.length+1}`};ws.getColumn(9).width=10;ws.getColumn(10).width=10;
   const wd=wb.addWorksheet("Comptages");wd.columns=[{width:18},{width:11},{width:50},{width:12},{width:16}];
   head(wd,["Date et heure","Article","Libellé","Quantité U","Compteur"]);
   allCounts().forEach(c=>{const dl=new Date(c.cree_le),row=wd.addRow([new Date(dl.getTime()-dl.getTimezoneOffset()*60000),c.article,(arts.get(c.article)||{}).libelle||"",c.total_u,c.compteur||""]);row.eachCell({includeEmpty:true},x=>{x.font=font;x.border=border});row.getCell(1).numFmt="dd/mm/yyyy hh:mm";row.getCell(2).numFmt="@"});
@@ -723,6 +775,20 @@ $("qU").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sa
 $("qSave").addEventListener("click",saveCount);$("qCancel").addEventListener("click",resetSaisie);
 $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if(b)delCount(b.dataset.del)});
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
+$("rTheo").checked=!!ls("annuel-theo",false);
+$("pdfEcarts").addEventListener("click",pdfEcarts);
+$("rTheo").addEventListener("change",()=>{lsSet("annuel-theo",$("rTheo").checked);renderRecap()});
+$("theoFile").addEventListener("change",async()=>{const f=$("theoFile").files[0];if(!f)return;
+  try{const pa=parseArticles(new TextDecoder("windows-1252").decode(await f.arrayBuffer()));
+    if(!pa)throw new Error("Ce n'est pas un fichier ARTICLE.CSV de M3.");
+    if(pa.magasin&&pa.magasin!==inv.magasin)throw new Error(`Ce fichier est celui de ${STORES[pa.magasin]}, pas de ${STORES[inv.magasin]}.`);
+    const up=pa.rows.filter(x=>arts.has(x.article)).map(x=>({inventaire_id:inv.id,article:x.article,stock_u:x.stock_u}));
+    msg("theoMsg","Mise à jour du stock théorique…");
+    for(let i=0;i<up.length;i+=500)await api("annuel_article?on_conflict=inventaire_id,article",{method:"POST",headers:{Prefer:"return=minimal,resolution=merge-duplicates"},body:JSON.stringify(up.slice(i,i+500))});
+    up.forEach(x=>{arts.get(x.article).stock_u=x.stock_u});
+    msg("theoMsg",`Stock théorique mis à jour pour ${up.length} articles.`);renderRecap()}
+  catch(e){msg("theoMsg",e.message||"Mise à jour impossible.","err")}
+  $("theoFile").value=""});
 $("xM3").addEventListener("click",exportM3);$("xXlsx").addEventListener("click",exportXlsx);$("xClose").addEventListener("click",toggleClose);
 $("xConfirm").addEventListener("click",e=>{if(e.target.id==="xYes")toggleClose();if(e.target.id==="xNo")$("xConfirm").innerHTML="";
   if(e.target.id==="xDelYes")delInvGo();if(e.target.id==="xDelNo"){delete $("xConfirm").dataset.del;$("xConfirm").innerHTML=""}});
