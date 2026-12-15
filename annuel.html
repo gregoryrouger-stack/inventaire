@@ -142,6 +142,10 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
   .total b{font-size:26px}
   #mineT tr>:nth-child(2){display:none}
 }
+#famBox>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:10px}
+#famBox>summary::-webkit-details-marker{display:none}
+#famBox>summary::before{content:"▸";color:var(--muted,#55687a);transition:transform .15s;display:inline-block}
+#famBox[open]>summary::before{transform:rotate(90deg)}
 </style>
 </head>
 <body>
@@ -261,11 +265,13 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
   <!-- synthèse -->
   <div id="vRecap" hidden class="stack" style="display:flex;flex-direction:column;gap:16px">
     <section class="card top">
-      <h3>Avancement par famille</h3>
-      <div class="tbox" style="max-height:none"><table>
+      <details id="famBox" open>
+      <summary class="famSum"><h3 style="display:inline">Avancement par famille</h3> <span class="note" id="famTot"></span></summary>
+      <div class="tbox" style="max-height:none;margin-top:10px"><table>
         <thead><tr><th>Famille</th><th class="num">Articles</th><th class="num">Comptés</th><th class="num">Non comptés</th><th style="width:30%">Avancement</th></tr></thead>
         <tbody id="famT"></tbody>
       </table></div>
+      </details>
       <div class="note" id="postes"></div>
     </section>
     <section class="card">
@@ -568,6 +574,7 @@ function renderRecap(){
   if($("vDone"))renderImports();
   const {t}=totals(),m={};
   artList.forEach(a=>{const f=a.famille||"—";m[f]=m[f]||{n:0,d:0,miss:0};m[f].n++;if(t.has(a.article))m[f].d++;else m[f].miss++});
+  {const N=Object.values(m).reduce((a,v)=>a+v.n,0),D=Object.values(m).reduce((a,v)=>a+v.d,0);$("famTot").textContent=N?`${D} / ${N} articles comptés · ${Math.round(D/N*100)} %`:""}
   $("famT").innerHTML=Object.entries(m).sort((a,b)=>b[1].n-a[1].n).map(([f,v])=>{const p=Math.round(v.d/v.n*100);return `<tr><td>${esc(f)}</td><td class="num">${v.n}</td><td class="num">${v.d}</td><td class="num">${v.miss}</td><td><div class="row" style="align-items:center;gap:8px;flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${p}%"></i></div><span class="note">${p}%</span></div></td></tr>`}).join("");
   const by={};allCounts().forEach(c=>{const k=c.compteur||"?";by[k]=(by[k]||0)+1});
   $("postes").textContent="Saisies par compteur : "+(Object.entries(by).map(([k,v])=>`${k} ${v}`).join(" · ")||"aucune");
@@ -777,6 +784,7 @@ $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
 $("rTheo").checked=!!ls("annuel-theo",false);
 $("pdfEcarts").addEventListener("click",pdfEcarts);
+$("famBox").open=ls("annuel-fam-open",true)!==false;$("famBox").addEventListener("toggle",()=>{try{localStorage.setItem("annuel-fam-open",JSON.stringify($("famBox").open))}catch(e){}});
 $("rTheo").addEventListener("change",()=>{lsSet("annuel-theo",$("rTheo").checked);renderRecap()});
 $("theoFile").addEventListener("change",async()=>{const f=$("theoFile").files[0];if(!f)return;
   try{const pa=parseArticles(new TextDecoder("windows-1252").decode(await f.arrayBuffer()));
