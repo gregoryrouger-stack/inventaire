@@ -256,7 +256,7 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
         </div>
         <div class="sel" id="sel" hidden></div>
         <div class="qtyrow" id="qtyRow" hidden>
-          <label class="fld"><span id="lU">Quantité (U)</span><input type="text" id="qU" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label>
+          <label class="fld"><span id="lU">Quantité (U)</span><span style="display:flex;gap:6px"><button type="button" class="ghost" id="qNeg" title="Passer en négatif (correction)" style="min-width:48px;font-weight:700">±</button><input type="text" id="qU" inputmode="decimal" enterkeyhint="done" autocomplete="off" style="flex:1"></span></label>
         </div>
         <div class="row" id="saveRow" hidden><button class="hot" id="qSave">Enregistrer · Entrée</button><button class="ghost" id="qCancel">Annuler · Échap</button></div>
         <div id="sMsg"></div>
@@ -519,14 +519,15 @@ async function addHors(code){
   try{await api("annuel_article",{method:"POST",headers:{Prefer:"return=minimal,resolution=ignore-duplicates"},body:JSON.stringify(a)})}catch(e){msg("sMsg","Ajout impossible : "+e.message,"err");return}
   a.key=norm(code+" "+lib);arts.set(code,a);artList.push(a);pick(a);
 }
-function calc(){const u=num($("qU").value);return (u!==null&&!Number.isNaN(u)&&u>=0)?{c:0,u,t:r2(u)}:null}
+function calc(){const u=num($("qU").value);return (u!==null&&!Number.isNaN(u))?{c:0,u,t:r2(u)}:null}
 function resetSaisie(){selArt=null;$("q").value="";$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true;$("results").hidden=true;$("q").focus()}
 async function saveCount(){
   if(!selArt||inv.statut==="cloture")return;
-  const v=calc();if(!v){msg("sMsg","Saisissez la quantité en unités (0 si l'article est absent).","err");return}
+  const v=calc();if(!v){msg("sMsg","Saisissez la quantité en unités (0 si l'article est absent, -5 pour retirer 5).","err");return}
+  if(v.t<0){const cur=totals().t.get(selArt.article)||0;if(r2(cur+v.t)<0){msg("sMsg",`Impossible : ${selArt.article} n'a que ${fmt(cur)} U comptés, on ne peut pas retirer ${fmt(-v.t)} U.`,"err");return}}
   const row={tmp:"t"+Date.now()+Math.random().toString(36).slice(2,6),inventaire_id:inv.id,article:selArt.article,zone:null,colis:v.c,unites:v.u,total_u:v.t,compteur:poste.name,cree_le:new Date().toISOString()};
   pending.push(row);lsSet("annuel-pending",pending);setNet();
-  msg("sMsg",`${selArt.article} · ${fmt(v.t)} U enregistré.`);
+  msg("sMsg",v.t<0?`${selArt.article} · correction ${fmt(v.t)} U enregistrée.`:`${selArt.article} · ${fmt(v.t)} U enregistré.`);
   resetSaisie();renderMine();renderCat();renderStats();flush();
 }
 let flushing=false;
@@ -722,7 +723,7 @@ async function exportM3(){
   if(pending.length){msg("xMsg",`${pending.length} saisie(s) de ce PC ne sont pas encore envoyées : attendez le retour du réseau.`,"err");return}
   renderRecap();renderStats();
   const {t}=totals();
-  const lines=artList.map(a=>[inv.magasin,/^\d+$/.test(a.article)?String(parseInt(a.article,10)):a.article,String(a.libelle||"").replace(/;/g,",").trim(),String(Math.round(t.get(a.article)||0)),"U"].join(";"));
+  const lines=artList.map(a=>[inv.magasin,/^\d+$/.test(a.article)?String(parseInt(a.article,10)):a.article,String(a.libelle||"").replace(/;/g,",").trim(),String(Math.max(0,Math.round(t.get(a.article)||0))),"U"].join(";"));
   saveFile(`INV_${inv.magasin}.csv`,new Blob([cp1252(lines.join("\r\n")+"\r\n")],{type:"text/csv"}));
   const d=artList.filter(a=>t.has(a.article)).length;
   msg("xMsg",`INV_${inv.magasin}.csv enregistré : ${lines.length} lignes (${d} comptés, ${lines.length-d} à 0). Dans M3, choisir le type d'inventaire Complet si c'est votre usage pour l'annuel.`);
@@ -804,6 +805,7 @@ $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
 $("rTheo").checked=!!ls("annuel-theo",false);
 $("pdfEcarts").addEventListener("click",pdfEcarts);
+$("qNeg").addEventListener("click",()=>{const i=$("qU"),v=i.value.trim();i.value=v.startsWith("-")?v.slice(1):"-"+v;i.focus()});
 $("famBox").open=ls("annuel-fam-open",true)!==false;$("famBox").addEventListener("toggle",()=>{try{localStorage.setItem("annuel-fam-open",JSON.stringify($("famBox").open))}catch(e){}});
 $("rTheo").addEventListener("change",()=>{lsSet("annuel-theo",$("rTheo").checked);renderRecap()});
 $("theoFile").addEventListener("change",async()=>{const f=$("theoFile").files[0];if(!f)return;
