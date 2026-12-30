@@ -258,7 +258,7 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
         <div class="sel" id="newBox" hidden>
           <div class="l">Ajouter un article absent du fichier</div>
           <div class="row" style="margin-top:8px;align-items:flex-end">
-            <label class="fld" style="flex:0 0 150px">Code article<input type="text" id="nwCode" inputmode="numeric" autocomplete="off"></label>
+            <label class="fld" style="flex:0 0 150px">Code article<input type="text" id="nwCode" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"></label>
             <label class="fld" style="flex:1;min-width:200px">Libellé<input type="text" id="nwLib" autocomplete="off" placeholder="ex. 75CL CHÂTEAU X ROUGE"></label>
           </div>
           <div class="row" style="margin-top:8px"><button class="hot" id="nwOk">Créer et compter</button><button class="ghost" id="nwCancel">Annuler</button></div>
@@ -499,7 +499,7 @@ function search(q){
   q=norm(q).trim();if(!q)return [];
   const words=q.split(/\s+/),exact=[],starts=[],other=[];
   for(const a of artList){
-    if(nc(a.article)===nc(q)||a.article===q){exact.push(a);continue}
+    if(nc(a.article).toLowerCase()===nc(q).toLowerCase()){exact.push(a);continue}
     if(!words.every(w=>a.key.includes(w)))continue;
     (a.article.startsWith(q)||nc(a.article).startsWith(q)?starts:other).push(a);
     if(exact.length+starts.length+other.length>60)break;
@@ -510,10 +510,11 @@ function renderResults(){
   const q=$("q").value;resList=search(q);resIdx=0;
   if(!q.trim()){$("results").hidden=true;return}
   const {t}=totals();
-  const extra=/^\d{3,}$/.test(q.trim())&&!resList.some(a=>nc(a.article)===nc(q))?`<div class="res" data-new="${esc(q.trim())}"><span class="c">${esc(q.trim())}</span><span class="l">Code absent du fichier articles : l'ajouter</span><span class="m">saisir son libellé, puis le compter normalement</span></div>`:"";
+  const extra=isCode(q.trim())&&!resList.some(a=>nc(a.article)===nc(q.trim().toUpperCase()))?`<div class="res" data-new="${esc(q.trim().toUpperCase())}"><span class="c">${esc(q.trim().toUpperCase())}</span><span class="l">Code absent du fichier articles : l'ajouter</span><span class="m">saisir son libellé, puis le compter normalement</span></div>`:"";
   $("results").innerHTML=resList.map((a,i)=>`<div class="res" data-a="${esc(a.article)}" aria-selected="${i===0}"><span class="c">${esc(a.article)}</span><span class="l">${esc(a.libelle)}</span><span class="m">${esc(a.famille||"")} · ${esc(a.unite||"Colis")} de ${fmt(a.cdt)}${a.adresse?` · ${esc(a.adresse)}`:""}${t.has(a.article)?` · <b>déjà ${fmt(t.get(a.article))} U</b>`:""}</span></div>`).join("")+extra||`<div class="empty" style="padding:10px 12px">Aucun article.</div>`;
   $("results").hidden=false;
 }
+function isCode(v){return /^[A-Za-z0-9][A-Za-z0-9._\/-]{2,19}$/.test(v)&&/\d/.test(v)}
 function moveRes(d){const els=[...$("results").querySelectorAll(".res")];if(!els.length)return;resIdx=(resIdx+d+els.length)%els.length;els.forEach((e,i)=>e.setAttribute("aria-selected",String(i===resIdx)));els[resIdx].scrollIntoView({block:"nearest"})}
 function pick(a){
   selArt=a;$("results").hidden=true;$("q").value=a.article+" · "+a.libelle;
@@ -530,9 +531,9 @@ function openNew(code){
 }
 function closeNew(){$("newBox").hidden=true;$("nwOpen").hidden=false}
 async function createNew(){
-  let code=$("nwCode").value.trim().replace(/\s/g,"");const lib=$("nwLib").value.trim().toUpperCase();
-  if(!/^\d{1,10}$/.test(code)){msg("nwMsg","Code article : chiffres uniquement.","err");return}
-  if(code.length<7)code=code.padStart(7,"0");
+  let code=$("nwCode").value.trim().replace(/\s/g,"").toUpperCase();const lib=$("nwLib").value.trim().toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9._\/-]{0,19}$/.test(code)){msg("nwMsg","Code article : lettres et chiffres uniquement (sans espace ni point-virgule).","err");return}
+  if(/^\d+$/.test(code)&&code.length<7)code=code.padStart(7,"0");
   const ex=artList.find(a=>nc(a.article)===nc(code));
   if(ex){closeNew();pick(ex);msg("sMsg",`${ex.article} existe déjà dans l'inventaire : ${ex.libelle}.`);return}
   if(!lib){msg("nwMsg","Indiquez le libellé de l'article.","err");$("nwLib").focus();return}
@@ -831,7 +832,7 @@ $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
 $("rTheo").checked=!!ls("annuel-theo",false);
 $("pdfEcarts").addEventListener("click",pdfEcarts);
-$("nwOpen").addEventListener("click",()=>openNew(/^\d+$/.test($("q").value.trim())?$("q").value.trim():""));
+$("nwOpen").addEventListener("click",()=>openNew(isCode($("q").value.trim())?$("q").value.trim().toUpperCase():""));
 $("nwOk").addEventListener("click",createNew);$("nwCancel").addEventListener("click",()=>{closeNew();$("q").focus()});
 ["nwCode","nwLib"].forEach(id=>$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();createNew()}else if(e.key==="Escape"){closeNew();$("q").focus()}}));
 $("qNeg").addEventListener("click",()=>{const i=$("qU"),v=i.value.trim();i.value=v.startsWith("-")?v.slice(1):"-"+v;i.focus()});
