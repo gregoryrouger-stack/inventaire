@@ -255,6 +255,16 @@ td input.vcode{width:110px;font-family:var(--f-mono);font-size:13px;padding:4px 
           <div class="results" id="results" hidden></div>
         </div>
         <div class="sel" id="sel" hidden></div>
+        <div class="sel" id="newBox" hidden>
+          <div class="l">Ajouter un article absent du fichier</div>
+          <div class="row" style="margin-top:8px;align-items:flex-end">
+            <label class="fld" style="flex:0 0 150px">Code article<input type="text" id="nwCode" inputmode="numeric" autocomplete="off"></label>
+            <label class="fld" style="flex:1;min-width:200px">Libellé<input type="text" id="nwLib" autocomplete="off" placeholder="ex. 75CL CHÂTEAU X ROUGE"></label>
+          </div>
+          <div class="row" style="margin-top:8px"><button class="hot" id="nwOk">Créer et compter</button><button class="ghost" id="nwCancel">Annuler</button></div>
+          <div id="nwMsg"></div>
+        </div>
+        <button type="button" class="tb-link" id="nwOpen" style="background:none;border:0;padding:4px 0;margin-top:6px;align-self:flex-start;text-align:left;font-weight:600">+ Ajouter un code article absent du fichier</button>
         <div class="qtyrow" id="qtyRow" hidden>
           <label class="fld"><span id="lU">Quantité (U)</span><span style="display:flex;gap:6px"><button type="button" class="ghost" id="qNeg" title="Passer en négatif (correction)" style="min-width:48px;font-weight:700">±</button><input type="text" id="qU" inputmode="decimal" enterkeyhint="done" autocomplete="off" style="flex:1"></span></label>
         </div>
@@ -500,7 +510,7 @@ function renderResults(){
   const q=$("q").value;resList=search(q);resIdx=0;
   if(!q.trim()){$("results").hidden=true;return}
   const {t}=totals();
-  const extra=/^\d{3,}$/.test(q.trim())&&!resList.some(a=>nc(a.article)===nc(q))?`<div class="res" data-new="${esc(q.trim())}"><span class="c">${esc(q.trim())}</span><span class="l">Code absent du fichier articles : l'ajouter</span><span class="m">article hors liste, compté quand même</span></div>`:"";
+  const extra=/^\d{3,}$/.test(q.trim())&&!resList.some(a=>nc(a.article)===nc(q))?`<div class="res" data-new="${esc(q.trim())}"><span class="c">${esc(q.trim())}</span><span class="l">Code absent du fichier articles : l'ajouter</span><span class="m">saisir son libellé, puis le compter normalement</span></div>`:"";
   $("results").innerHTML=resList.map((a,i)=>`<div class="res" data-a="${esc(a.article)}" aria-selected="${i===0}"><span class="c">${esc(a.article)}</span><span class="l">${esc(a.libelle)}</span><span class="m">${esc(a.famille||"")} · ${esc(a.unite||"Colis")} de ${fmt(a.cdt)}${a.adresse?` · ${esc(a.adresse)}`:""}${t.has(a.article)?` · <b>déjà ${fmt(t.get(a.article))} U</b>`:""}</span></div>`).join("")+extra||`<div class="empty" style="padding:10px 12px">Aucun article.</div>`;
   $("results").hidden=false;
 }
@@ -513,11 +523,27 @@ function pick(a){
   $("qtyRow").hidden=false;$("saveRow").hidden=false;$("qU").value="";
   $("qU").focus();
 }
-async function addHors(code){
-  const lib=`Article hors liste ${code}`;
+function openNew(code){
+  selArt=null;$("results").hidden=true;$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true;
+  $("newBox").hidden=false;$("nwOpen").hidden=true;$("nwCode").value=code||"";$("nwLib").value="";$("nwMsg").innerHTML="";
+  (code?$("nwLib"):$("nwCode")).focus();
+}
+function closeNew(){$("newBox").hidden=true;$("nwOpen").hidden=false}
+async function createNew(){
+  let code=$("nwCode").value.trim().replace(/\s/g,"");const lib=$("nwLib").value.trim().toUpperCase();
+  if(!/^\d{1,10}$/.test(code)){msg("nwMsg","Code article : chiffres uniquement.","err");return}
+  if(code.length<7)code=code.padStart(7,"0");
+  const ex=artList.find(a=>nc(a.article)===nc(code));
+  if(ex){closeNew();pick(ex);msg("sMsg",`${ex.article} existe déjà dans l'inventaire : ${ex.libelle}.`);return}
+  if(!lib){msg("nwMsg","Indiquez le libellé de l'article.","err");$("nwLib").focus();return}
+  $("nwOk").disabled=true;await addHors(code,lib);$("nwOk").disabled=false;
+}
+async function addHors(code,libIn){
+  const lib=libIn||`Article hors liste ${code}`;
   const a={inventaire_id:inv.id,article:code,libelle:lib,unite:"",cdt:1,stock_u:0,fam_code:"",famille:"Hors fichier articles",sous_famille:"",hors_stock:true};
-  try{await api("annuel_article",{method:"POST",headers:{Prefer:"return=minimal,resolution=ignore-duplicates"},body:JSON.stringify(a)})}catch(e){msg("sMsg","Ajout impossible : "+e.message,"err");return}
-  a.key=norm(code+" "+lib);arts.set(code,a);artList.push(a);pick(a);
+  try{await api("annuel_article",{method:"POST",headers:{Prefer:"return=minimal,resolution=ignore-duplicates"},body:JSON.stringify(a)})}catch(e){msg("nwMsg","Ajout impossible : "+e.message,"err");return}
+  a.key=norm(code+" "+nc(code)+" "+lib);arts.set(code,a);artList.push(a);closeNew();pick(a);
+  msg("sMsg",`${code} ajouté (famille « Hors fichier articles ») : saisissez sa quantité.`);
 }
 function calc(){const u=num($("qU").value);return (u!==null&&!Number.isNaN(u))?{c:0,u,t:r2(u)}:null}
 function resetSaisie(){selArt=null;$("q").value="";$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true;$("results").hidden=true;$("q").focus()}
@@ -791,20 +817,23 @@ $("pOk").addEventListener("click",()=>{const n=$("pName").value.trim();if(!n){$(
 $("pName").addEventListener("keydown",e=>{if(e.key==="Enter")$("pOk").click()});
 $("who").addEventListener("click",askPoste);
 
-$("q").addEventListener("input",()=>{if(selArt){selArt=null;$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true}renderResults()});
+$("q").addEventListener("input",()=>{closeNew();if(selArt){selArt=null;$("sel").hidden=true;$("qtyRow").hidden=true;$("saveRow").hidden=true}renderResults()});
 $("q").addEventListener("keydown",e=>{
   if(e.key==="ArrowDown"){e.preventDefault();moveRes(1)}else if(e.key==="ArrowUp"){e.preventDefault();moveRes(-1)}
   else if(e.key==="Enter"){e.preventDefault();const el=$("results").querySelectorAll(".res")[resIdx];if(el)el.click()}
   else if(e.key==="Escape")resetSaisie();
 });
 $("results").addEventListener("mousedown",e=>e.preventDefault());
-$("results").addEventListener("click",e=>{const r=e.target.closest(".res");if(!r)return;if(r.dataset.new)addHors(r.dataset.new);else pick(arts.get(r.dataset.a))});
+$("results").addEventListener("click",e=>{const r=e.target.closest(".res");if(!r)return;if(r.dataset.new)openNew(r.dataset.new);else pick(arts.get(r.dataset.a))});
 $("qU").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();saveCount()}else if(e.key==="Escape")resetSaisie()});
 $("qSave").addEventListener("click",saveCount);$("qCancel").addEventListener("click",resetSaisie);
 $("mine").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if(b)delCount(b.dataset.del)});
 ["rShow","rFam"].forEach(id=>$(id).addEventListener("input",renderRecap));
 $("rTheo").checked=!!ls("annuel-theo",false);
 $("pdfEcarts").addEventListener("click",pdfEcarts);
+$("nwOpen").addEventListener("click",()=>openNew(/^\d+$/.test($("q").value.trim())?$("q").value.trim():""));
+$("nwOk").addEventListener("click",createNew);$("nwCancel").addEventListener("click",()=>{closeNew();$("q").focus()});
+["nwCode","nwLib"].forEach(id=>$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();createNew()}else if(e.key==="Escape"){closeNew();$("q").focus()}}));
 $("qNeg").addEventListener("click",()=>{const i=$("qU"),v=i.value.trim();i.value=v.startsWith("-")?v.slice(1):"-"+v;i.focus()});
 $("famBox").open=ls("annuel-fam-open",true)!==false;$("famBox").addEventListener("toggle",()=>{try{localStorage.setItem("annuel-fam-open",JSON.stringify($("famBox").open))}catch(e){}});
 $("rTheo").addEventListener("change",()=>{lsSet("annuel-theo",$("rTheo").checked);renderRecap()});
@@ -812,11 +841,20 @@ $("theoFile").addEventListener("change",async()=>{const f=$("theoFile").files[0]
   try{const pa=parseArticles(new TextDecoder("windows-1252").decode(await f.arrayBuffer()));
     if(!pa)throw new Error("Ce n'est pas un fichier ARTICLE.CSV de M3.");
     if(pa.magasin&&pa.magasin!==inv.magasin)throw new Error(`Ce fichier est celui de ${STORES[pa.magasin]}, pas de ${STORES[inv.magasin]}.`);
-    const up=pa.rows.filter(x=>arts.has(x.article)).map(x=>({inventaire_id:inv.id,article:x.article,stock_u:x.stock_u}));
+    const byNc=new Map(artList.map(a=>[nc(a.article),a]));
+    const up=[],nw=[],fix=[];
+    pa.rows.forEach(x=>{const a=byNc.get(nc(x.article));
+      if(!a){nw.push({...x,inventaire_id:inv.id});return}
+      if(a.hors_stock&&a.article===x.article){fix.push({...x,inventaire_id:inv.id,hors_stock:false});return}
+      up.push({inventaire_id:inv.id,article:a.article,stock_u:x.stock_u})});
     msg("theoMsg","Mise à jour du stock théorique…");
-    for(let i=0;i<up.length;i+=500)await api("annuel_article?on_conflict=inventaire_id,article",{method:"POST",headers:{Prefer:"return=minimal,resolution=merge-duplicates"},body:JSON.stringify(up.slice(i,i+500))});
+    const send=async L=>{for(let i=0;i<L.length;i+=500)await api("annuel_article?on_conflict=inventaire_id,article",{method:"POST",headers:{Prefer:"return=minimal,resolution=merge-duplicates"},body:JSON.stringify(L.slice(i,i+500))})};
+    await send(up);await send(nw);await send(fix);
     up.forEach(x=>{arts.get(x.article).stock_u=x.stock_u});
-    msg("theoMsg",`Stock théorique mis à jour pour ${up.length} articles.`);renderRecap()}
+    fix.forEach(x=>Object.assign(arts.get(x.article),x,{key:norm(x.article+" "+nc(x.article)+" "+x.libelle+" "+(x.adresse||""))}));
+    nw.forEach(x=>{const a={...x,key:norm(x.article+" "+nc(x.article)+" "+x.libelle+" "+(x.adresse||""))};arts.set(a.article,a);artList.push(a)});
+    if(nw.length||fix.length){renderCat();renderStats()}
+    msg("theoMsg",`Stock théorique mis à jour pour ${up.length+fix.length} articles${nw.length?` · ${nw.length} ${nw.length>1?"nouveaux articles ajoutés":"nouvel article ajouté"} à l'inventaire`:""}${fix.length?` · ${fix.length} article(s) hors liste complété(s) avec leur fiche M3`:""}.`);renderRecap()}
   catch(e){msg("theoMsg",e.message||"Mise à jour impossible.","err")}
   $("theoFile").value=""});
 $("xM3").addEventListener("click",exportM3);$("xXlsx").addEventListener("click",exportXlsx);$("xClose").addEventListener("click",toggleClose);
